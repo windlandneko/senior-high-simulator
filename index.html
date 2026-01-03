@@ -1,0 +1,764 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body {
+  background: black;
+  color: #eee;
+}
+ 
+.text {
+  display: flex;
+  color: #444;
+  padding: 4px 8px 24px 8px;
+  background: #eee;
+}
+
+.text > div {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  text-align: center;
+  position: relative;
+}
+.text > div > span {
+  font-weight: 600;
+  font-size: 1.2em;
+}
+textarea {
+  height: 80vh;
+  border-radius: 0px;
+  border: 1px solid;
+  outline: none;
+  padding: .4em;
+  margin: .2em;
+}
+
+canvas {
+  position: absolute;
+  left: 0;
+  top: 20px;
+  height: 540px;
+  width: 960px;
+  z-index: -114514;
+}
+
+.text > div:nth-child(1) {
+  flex: 3.5;
+}
+
+#ctrlbtn {
+  display: flex;
+}
+
+select {
+  height: 26px;
+}
+
+input {
+  font-family: monospace;
+  flex: 1;
+}
+
+#ctrlbtn span {
+  flex: 0.2;
+  background: #55d;
+  margin: 2px 32px 2px 4px;
+  border-radius: 114514px;
+  font-weight: 600;
+  font-size: 1em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#ctrlbtn button {
+  padding: 0 12px;
+}
+
+#hide {
+  position: absolute;
+  right: 0;
+  background: none;
+  color: #ccc;
+  border: none;
+  outline: none;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+</style>
+<canvas id="canvas" height="1080" width="1920"></canvas>
+
+<canvas id="ui" height="1080" width="1920"></canvas>
+<script>
+'use strict'
+const jq = (id) => document.getElementById(id);
+const CFG = {
+  dt: 1000,
+  render_per_frame: 1,
+  update_per_frame: 1,
+  ui_padding: 24,
+  ui_fontsize: 56,
+  fps_window: 5000,
+  trans_time: 100,
+}
+let darken, nointeract
+const h = jq("canvas").height, w = jq("canvas").width
+const ctx = jq("canvas").getContext("2d"),
+       ui = jq("ui").getContext("2d")
+ctx.fillStyle=ctx.strokeStyle=ui.fillStyle=ui.strokeStyle = "white"
+ui.font = ctx.font = CFG.ui_fontsize + "px sans-serif"
+ctx.lineWidth = 3
+ui.lineWidth = 6
+ctx.lineCap = ui.lineCap = "round"
+function cls(dim) {
+  if(!dim) {
+    ctx.clearRect(0, 0, w, h)
+    return
+  }
+  ctx.fillStyle = "rgba(0, 0, 0, .2)"
+  ctx.fillRect(0, 0, w, h)
+}
+function rect(ax, ay, dx, dy, color) {
+  ctx.strokeStyle = color
+  ctx.beginPath()
+  ctx.strokeRect(ax, h - ay, dx, -dy)
+  ctx.stroke()
+}
+function frect(ax, ay, dx, dy, color) {
+  ctx.fillStyle = color
+  ctx.fillRect(ax, h - ay, dx, -dy)
+}
+function cir(x, y, r, fcolor, scolor) {
+  ctx.fillStyle = fcolor
+  ctx.strokeStyle = scolor
+  ctx.beginPath()
+  ctx.arc(x, h - y, r, 0, Math.PI*2)
+  ctx.stroke()
+  //ctx.fill()
+}
+function line(ax, ay, bx, by, color) {
+  ctx.strokeStyle = color
+  ctx.beginPath()
+  ctx.moveTo(ax, h - ay)
+  ctx.lineTo(bx, h - by)
+  ctx.stroke()
+}
+function txt(str, x, y, size, color) {
+  ctx.fillStyle = color
+  ctx.font = size*2 + "px sans-serif"
+  ctx.fillText(str, x, h - y)
+}
+/****************  UI  ********************/
+const uitouching = [], uitouchlist = []
+const uibtnlist = [], uitextlist = [], uivarilist = []
+for(let i = 0; i < 10; i++) uitouchlist[i] = -1
+function uirect(ax, ay, dx, dy, color) {
+  ui.strokeStyle = color
+  ui.beginPath()
+  ui.strokeRect(ax, h - ay, dx, -dy)
+  ui.stroke()
+}
+function uifrect(ax, ay, dx, dy, color) {
+  ui.fillStyle = color
+  ui.fillRect(ax, h - ay, dx, -dy)
+}
+function uitext(str, x, y, color, size) {
+  ui.fillStyle = color
+  ui.font = size*2 + "px sans-serif"
+  ui.fillText(str, x, h - y)
+}
+
+const handleInputStart = (x, y, identifier) => {
+  let id = -1
+  uibtnlist.forEach(function(btn, i) {
+    if(id != -1 || !btn.show) return
+    if(btn.x <= x && x <= btn.x + btn.dx
+    && btn.y <= y && y <= btn.y + btn.dy) id = i
+  })
+  if(id == -1) { 
+    uitouching[identifier] = [x, y, 1]
+    return
+  }
+  if(nointeract) return
+  const btn = uibtnlist[id]
+  uirenderbtn(btn, uitouching[identifier] = true)
+  uitouchlist[identifier] = id
+  if(btn.fndown) btn.fndown(btn)
+}
+
+const handleInputMove = (x, y, identifier) => {
+  if(uitouchlist[identifier] == -1) { 
+    uitouching[identifier] = [x, y, 1]
+    return
+  }
+  let btn = uibtnlist[uitouchlist[identifier]]
+  if(btn.x <= x && x <= btn.x + btn.dx
+  && btn.y <= y && y <= btn.y + btn.dy) return
+  uirenderbtn(btn, uitouching[identifier] = false)
+}
+
+const handleInputEnd = (identifier) => {
+  if(uitouchlist[identifier] == -1) { 
+    uitouching[identifier] = false
+    return
+  }
+  let btn = uibtnlist[uitouchlist[identifier]]
+  uitouchlist[identifier] = -1
+  uirenderbtn(btn, false)
+  if(uitouching[identifier] && btn.fn) btn.fn(btn)
+}
+
+jq("ui").ontouchstart = function(e) {
+  e.preventDefault()
+  const list = e.changedTouches
+  for(let i = 0; i < list.length; i++) {
+    const x = list[i].clientX*2, y = h-list[i].clientY*2+40
+    handleInputStart(x, y, list[i].identifier)
+  }
+}
+
+jq("ui").ontouchmove = function(e) {
+  const list = e.changedTouches
+  for(let i = 0; i < list.length; i++) {
+    const x = list[i].clientX*2, y = h-list[i].clientY*2+40
+    handleInputMove(x, y, list[i].identifier)
+  }
+}
+
+jq("ui").ontouchend = function(e) {
+  const list = e.changedTouches
+  for(let i = 0; i < list.length; i++) {
+    handleInputEnd(list[i].identifier)
+  }
+}
+
+// Mouse events
+let mouseDown = false;
+jq("ui").onmousedown = function(e) {
+  e.preventDefault()
+  mouseDown = true;
+  const x = e.clientX*2, y = h-e.clientY*2+40
+  handleInputStart(x, y, 0)
+}
+jq("ui").onmousemove = function(e) {
+  if(!mouseDown) return
+  const x = e.clientX*2, y = h-e.clientY*2+40
+  handleInputMove(x, y, 0)
+}
+jq("ui").onmouseup = function(e) {
+  mouseDown = false;
+  handleInputEnd(0)
+}
+jq("ui").onmouseleave = function(e) {
+  if(mouseDown) {
+    mouseDown = false;
+    handleInputEnd(0)
+  }
+}
+
+function uirender() {
+  ui.clearRect(0, 0, w, h)
+  uibtnlist.forEach(function(btn) {uirenderbtn(btn)})
+  uitextlist.forEach(function(text) {
+    if(!text.show) return
+    uitext(text.text, text.x, text.y, "#fff", text.size)
+  })
+  uivarilist.forEach(function(vari) {
+    if(!vari.show) return
+    const font = ui.font, text = eval(vari.vari), color = eval(vari.color)
+    ui.font = vari.size*2 + "px sans-serif"
+    const dx = ui.measureText(text).width,
+          dy = CFG.ui_fontsize-16
+    ui.font = font
+    uitext(text, vari.x - dx/2, vari.y - dy/2, color ? color : "#fff", vari.size)
+  })
+}
+function uirenderbtn(btn, active) {
+  if(!btn.show) return
+  uifrect(btn.x, btn.y, btn.dx, btn.dy, active ? "#666" : "#000")
+  uirect(btn.x, btn.y, btn.dx, btn.dy, active ? "#ddd" : "#fff")
+  uitext(btn.text, btn.x+CFG.ui_padding, btn.y+CFG.ui_padding,
+         "#fff", CFG.ui_fontsize/2)
+}
+
+function uidefinebtn(text, x, y, fnpress, fndown) {
+  const dx = ui.measureText(text).width+2*CFG.ui_padding,
+        dy = CFG.ui_fontsize+2*CFG.ui_padding-16
+  return {id: uibtnlist.push({text: text, x: w*x - dx / 2, y: h*y - dy / 2,
+    fn: fnpress, fndown: fndown, show: true, dx: dx, dy: dy
+  }) - 1, type: "btn"}
+}
+function uidefinetext(text, x, y, size) {
+  const font = ui.font
+  ui.font = size*2 + "px sans-serif"
+  const dx = ui.measureText(text).width,
+        dy = CFG.ui_fontsize-16
+  ui.font = font
+  return {id: uitextlist.push({text: text, x: w*x - dx / 2, y: h*y - dy / 2,
+    show: true, dx: dx, dy: dy, size: size}) - 1, type: "text"}
+}
+function uidefinevari(vari, x, y, size, color) {
+  return {id: uivarilist.push({vari: vari, x: w*x, y: h*y,
+    show: true, size: size, color: color}) - 1, type: "vari"}
+}
+
+const frames = []
+for(let k = 0, t = Date.now()-CFG.fps_window; 
+        k < CFG.fps_window / 1000 * 58; k++)
+  frames.push(t+k*1000/58)
+
+window.loop = function() {
+  const t = Date.now(), i = requestAnimationFrame(loop)
+  render()
+  for(let i = 0; i < CFG.update_per_frame; i++) update()
+  for(let i = 0; i < 10; i++)
+    if(typeof uitouching[i] == "object")
+      handlepress.apply(this, uitouching[i])
+
+  //while(frames[0] + CFG.fps_window < t) frames.shift()
+  //frames.push(t)
+  //txt((frames.length/CFG.fps_window*1000).toFixed(2) + "fps", 10, 10, 17)
+}
+
+const scene = {}
+function setscene(name) {
+  uitextlist.forEach(function(e) {e.show = false})
+  uibtnlist.forEach(function(e) {e.show = false})
+  uivarilist.forEach(function(e) {e.show = false})
+  scene[name].forEach(function(e) {
+    const id = e.id
+    if(e.type == "text") {
+      uitextlist[id].show = true
+    } else if(e.type == "btn") {
+      uibtnlist[id].show = true
+    } else if(e.type == "vari") {
+      uivarilist[id].show = true
+    }
+  })
+
+  darken = true
+  nointeract = true
+  setTimeout(function() {
+    darken = false
+    ui.globalAlpha = 0
+    const handle = setInterval(function() {
+      ui.globalAlpha += 16 / 200
+      uirender()
+    }, 16)
+    setTimeout(function() {
+      clearInterval(handle)
+      ui.globalAlpha = 1
+      nointeract = false
+      uirender()
+    }, CFG.trans_time)
+  }, CFG.trans_time)
+}
+function render() {
+  cls()
+  if(darken) {
+    ui.fillStyle = "rgba(0, 0, 0, .18)"
+    ui.fillRect(0, 0, w, h)
+  }
+}
+function update() {}
+function handlepress(x, y, r) {}
+
+/****************  MAIN  ********************/
+let j, b, s, c, m, rest, lv
+let slh, olym, baosong, medal
+
+let nextbtn, endbtn, endtext
+const PMAX = 20, AMAX = 10
+
+function rand(n) {return Math.floor(n*Math.random())}
+
+function init() {
+  j = 0
+  b = 0
+  s = 0
+  c = 0
+  m = 10
+  rest = PMAX
+  lv = 1
+  for(let i = 0; i < 10; i++) infos[i] = { text: "" }
+
+  slh = 0
+  olym = 0
+  baosong = false
+  medal = 0
+
+  uirender()
+}
+
+const codeLength = document.documentElement.outerHTML.length
+scene.start = [
+  uidefinetext("卷神重开模拟器", .5, .6, 40),
+  uidefinevari("'已有 '+DATA.length+' 条事件'", .5, .45, 16),
+  uidefinevari("'代码总长度 '+codeLength+' 个字符'", .5, .4, 16),
+  uidefinebtn("START", .5, .2, function() {
+    init()
+    setscene("choose")
+  })
+]
+scene.choose = [
+  uidefinetext("初始属性", .5, .8, 32),
+
+  uidefinetext("剩余点数", .7, .85, 16),
+  uidefinevari("rest", .7, .8, 28),
+
+  uidefinetext("健康", .42, .7, 32),
+  uidefinetext("魅力", .42, .6, 32),
+  uidefinetext("分分分", .42, .5, 32),
+  uidefinetext("运气", .42, .4, 32),
+
+  uidefinevari("j", .55, .7, 32),
+  uidefinevari("b", .55, .6, 32),
+  uidefinevari("s", .55, .5, 32),
+  uidefinevari("c", .55, .4, 32),
+
+  uidefinebtn("<", .5, .7,function() {
+    if(j > 0) j--, rest++, uirender()
+  }),
+  uidefinebtn(">", .6, .7,function() {
+    if(j < AMAX) j++, rest--
+    while(rest < 0) b > 0 ? b-- : s > 0 ? s-- : c > 0 ? c-- : j--, rest++
+    uirender()
+  }),
+  uidefinebtn("<", .5, .6,function() {
+    if(b > 0) b--, rest++, uirender()
+  }),
+  uidefinebtn(">", .6, .6,function() {
+    if(b < AMAX) b++, rest--
+    while(rest < 0) j > 0 ? j-- : s > 0 ? s-- : c > 0 ? c-- : b--, rest++
+    uirender()
+  }),
+  uidefinebtn("<", .5, .5,function() {
+    if(s > 0) s--, rest++, uirender()
+  }),
+  uidefinebtn(">", .6, .5,function() {
+    if(s < AMAX) s++, rest--
+    while(rest < 0) j > 0 ? j-- : b > 0 ? b-- : c > 0 ? c-- : s--, rest++
+    uirender()
+  }),
+  uidefinebtn("<", .5, .4,function() {
+    if(c > 0) c--, rest++, uirender()
+  }),
+  uidefinebtn(">", .6, .4,function() {
+    if(c < AMAX) c++, rest--
+    while(rest < 0) j > 0 ? j-- : b > 0 ? b-- : s > 0 ? s-- : c--, rest++
+    uirender()
+  }),
+
+  uidefinebtn("随机", .6, .2, function() {
+    j = rand(~~(PMAX/2)-1)
+    b = ~~(PMAX/2) - j
+    s = rand(~~(PMAX/2)-1)
+    c = ~~(PMAX/2) - s
+    rest = 0
+    uirender()
+  }),
+  uidefinebtn("  OK  ", .45, .2, function() {setscene("main"),uibtnlist[endbtn.id].show = false,setTimeout(uirender,CFG.trans_time*2)}),
+]
+const infos = []
+scene.main = [
+  uidefinetext("健康", .3, .92, 24),
+  uidefinetext("魅力", .4, .92, 24),
+  uidefinetext("分分分", .5, .92, 24),
+  uidefinetext("运气", .6, .92, 24),
+  uidefinetext("心态", .7, .92, 24),
+
+  uidefinevari("j", .3, .85, 32),
+  uidefinevari("b", .4, .85, 32),
+  uidefinevari("s", .5, .85, 32),
+  uidefinevari("c", .6, .85, 32),
+  uidefinevari("m", .7, .85, 32),
+
+  nextbtn = uidefinebtn("         NEXT         ", .5, .2, next),
+  endbtn  = uidefinebtn(" 结束 ", .5, .1, function(){setscene("end")}),
+  uidefinebtn("重开", .3, .1, function(){setscene("start")}),
+]
+
+for(let i = 0; i < 10; i++) {
+  infos[i] = { text: "" }
+  scene.main.push(uidefinevari(`infos[${i}].text`, .5, .3 + .05 * i, 24, `infos[${i}].color`))
+}
+
+const DATA = [
+// --- General Events ---
+{con:"", eff:"", w: 5, txt:"无事发生。"},
+
+{con:"c<5", eff:"j--,c--", w: 2, txt:"你打球时被别人绊倒了。"},
+{con:"c<5", eff:"j--,c--", w: 2, txt:"你踢球时被别人铲倒了。"},
+{con:"c<5", eff:"j--,c--,m--", w: 2, txt:"你走路时被别人撞倒了。"},
+
+{con:"", eff:"j++", w: 2, txt:"你天天去食堂吃饭。"},
+
+{con:"", eff:"b+=2", w: 2, txt:"你早晚都去操场跑步。"},
+{con:"", eff:"b++", w: 3, txt:"你吃完饭就去打乒乓球。"},
+{con:"", eff:"b++", w: 3, txt:"你吃完饭就去打羽毛球。"},
+{con:"", eff:"b++", w: 3, txt:"你吃完饭就去打篮球。"},
+{con:"", eff:"b++", w: 3, txt:"你吃完饭就去踢足球。"},
+{con:"c>10", eff:"j++,m+=3", w: 3, txt:"今天大爷不在体育馆，你偷偷溜进去打台球。"},
+{con:"j>5&&m>10", eff:"j+=2,m+=2,c+=2", w: 3, txt:"体活课你偷偷爬到了体育馆的天台，风景非常好。"},
+
+{con:"!baosong", eff:"s++,j--,b--", w: 2, txt:"你认真听讲，感觉知识增加了。"},
+{con:"!baosong", eff:"s++,m--,c--,b--,j-=2", w: 2, txt:"你熬夜刷了一整晚的题，错了一大片，感觉运气变差了。"},
+{con:"!baosong&&m>5", eff:"s+=2,m++,c++,b--", w: 4, txt:"你遇到一道逆天压轴题，拼尽全力战胜它！"},
+{con:"!baosong&&m<5", eff:"j--,s--,m--", w: 2, txt:"你心情低落，上课完全听不进去。"},
+{con:"!baosong", eff:"s++,b--", w: 2, txt:"你攻克了一道物理难题，很有成就感。"},
+{con:"!baosong&&m>8", eff:"s+=2,m+=2", w: 2, txt:"你和同学组队刷题，互相讲解，进步神速。"},
+{con:"!baosong", eff:"s++,m++,c++", w: 1, txt:"你在化学实验中发现了有趣的现象。"},
+{con:"!baosong&&s>30&&m<5", eff:"s-=2,m-=2", w: 3, txt:"过度学习导致你出现了焦虑情绪。"},
+{con:"c>5", eff:"c++", w: 1, txt:"你在操场捡到了一个球，心情特别好。"},
+{con:"c<5", eff:"c--", w: 1, txt:"你泡方便面没有调料包，心情极差。"},
+{con:"", eff:"j++,m++", w: 3, txt:"你在食堂抢到了最后一份红烧肉，心情大好。"},
+{con:"!baosong", eff:"j--,s++,m--,b--", w: 1, txt:"晚自习停电了，你点着蜡烛继续刷题。"},
+{con:"", eff:"b++,j++", w: 3, txt:"体育课上你大显身手，引来一片喝彩。"},
+{con:"c<5", eff:"m--,c--,b--", w: 3, txt:"你的笔袋丢了，找了半天也没找到。"},
+{con:"!baosong", eff:"s+=2", w: 3, txt:"老师表扬了你的作业，你感到很自豪。"},
+
+// --- Love Storyline ---
+{con:"b>8&&slh<1", eff:"slh++", w: 5, txt:"你跟孙丽涵搭讪，她看了你一眼，没说话。", sp: 3},
+{con:"slh==0", eff:"m--,b--", w: 2, txt:"你试图接近孙丽涵，但她似乎对你没兴趣。", sp: 3},
+{con:"b>8&&slh==1", eff:"m++,slh++", w: 10, txt:"你又跟孙丽涵搭讪，她这次回应了你的招呼。", sp: 3},
+{con:"b>7&&slh==2", eff:"m++,slh++", w: 10, txt:"你和孙丽涵聊起了最近的电视剧，相谈甚欢。", sp: 3},
+{con:"b>6&&slh==3", eff:"m+=2,slh++", w: 8, txt:"你下课去找孙丽涵，她笑着接过了你给的试卷。", sp: 3},
+{con:"b>5&&slh>=4&&slh<=7", eff:"b++,m++,slh++", w: 5, txt:"你们的关系越来越近，周围同学开始起哄了。", sp: 3},
+{con:"(b>8&&rand(c)>3||rand(slh)>7)&&slh<=8&&slh>=5", eff:"b+=3,m+=5,slh=10", w: 3, txt:"表白成功！孙丽涵红着脸答应了你。", sp: 3},
+{con:"slh>=10", eff:"m++,slh++", w: 5, txt:"你和孙丽涵晚自习后在小树林散步，岁月静好。", sp: 3},
+{con:"rand(c)>5&&slh>=10", eff:"s++,m+=3", w: 5, txt:"你体活课没去上,只为了陪孙丽涵做题。", sp: 3},
+{con:"slh>=10", eff:"s++,m+=2", w: 3, txt:"你和孙丽涵一起参加了学校的辩论赛。", sp: 3},
+{con:"slh>=10&&rand(c)>7", eff:"b+=2,m+=3,s++", w: 2, txt:"你给孙丽涵讲解难题，她恍然大悟。", sp: 3},
+{con:"slh>=10&&rand(c)<3", eff:"b-=3,m-=3,slh=-1", w: 2, txt:"因为嫌你太丑，你和孙丽涵大吵一架，分手了。", sp: 5},
+{con:"slh>=5&&slh<=8&&rand(c)<3", eff:"b-=2,m-=2,slh=-1", w: 5, txt:"你鼓起勇气表白，却收到了好人卡。你心如死灰。", sp: 5},
+
+// --- Olympiad Storyline ---
+{con:"s>=10&&lv<=30&&olym==0", eff:"olym=10,m++,b-=3", lv: 7, w: 3, txt:"老师看你骨骼惊奇，推荐你打竞赛试试，你欣然答应。", sp: 4},
+{con:"s>=10&&lv<=30&&olym==0", eff:"s++,m++", lv: 7, w: 3, txt:"老师推荐你打竞赛试试，但你毫无兴趣，只喜欢学课内的东西。"},
+{con:"olym>=10&&!baosong", eff:"s--,j--,olym+=2,b--", w: 5, txt:"你翘了文化课去搞竞赛，感觉课内落下的更多了。", sp: 4},
+{con:"olym>=10&&!baosong", eff:"j-=2,olym+=3,m++,b-=2", w: 3, txt:"为了准备竞赛，你通宵达旦地刷题。", sp: 4},
+{con:"olym>=10&&!baosong&&rand(c)>5", eff:"m+=2,olym+=4,b++", w: 2, txt:"你灵光一闪，解出了一道竞赛难题，信心大增。", sp: 4},
+{con:"olym>=10&&!baosong", eff:"olym--,m+=3,s--,b++", w: 2, txt:"竞赛太累了，你偷偷带手机玩，心情舒畅。", sp: 4},
+{con:"olym>=10&&!baosong", eff:"olym--,m+=2,s--", w: 2, txt:"你在竞赛课上睡着了，做了一个美梦。", sp: 4},
+
+{con:"olym>=10", eff:"olym+=10,s+=5,m+=5,medal=1", lv: 20, w: 3, txt:"联赛初赛告捷！你获得了省一等奖，入围省队选拔。", sp: 4},
+{con:"olym>=10", eff:"olym=-1,s+=2,m--,medal=5", lv: 20, w: 3, txt:"联赛获得省二等奖。虽然没进省队，但也算是个荣誉。", sp: 4},
+{con:"olym>=10", eff:"olym=-1,s++,m-=2,medal=6", lv: 20, w: 4, txt:"联赛获得省三等奖。这在高考中没什么用，你感到有些失落。", sp: 4},
+
+{con:"medal==1", eff:"olym+=10,s+=10,b+=5", lv: 25, w: 1, txt:"省队选拔成功！你进入了省队，将代表省里参加CMO。", sp: 4},
+{con:"medal==1", eff:"olym=-1,s+=5,m-=2", lv: 25, w: 2, txt:"省队选拔遗憾落选，止步于此。回归高考复习。", sp: 4},
+
+{con:"olym>=30&&!baosong", eff:"s-=2,j-=2,olym+=3,m-=2", w: 5, txt:"为了备战CMO，你进行了地狱般的集训。", sp: 4},
+
+{con:"olym>=30", eff:"baosong=true,s=999,b+=20,m+=50,olym=40,medal=4", lv: 40, w: 1, txt:"CMO金牌！你进入了国家集训队，保送清北！", sp: 4},
+{con:"olym>=30", eff:"s+=20,b+=5,m+=10,olym=-1,medal=3", lv: 40, w: 3, txt:"CMO银牌！你获得了强基计划的最优认定。", sp: 4},
+{con:"olym>=30", eff:"s+=10,m-=5,olym=-1,medal=2", lv: 40, w: 6, txt:"CMO铜牌。虽然没有保送，但也是一段难忘的经历。", sp: 4},
+
+{con:"baosong", eff:"m+=5,j+=2", w: 10, txt:"你在班里打起了游戏，同学们投来羡慕的目光。", sp: 4},
+{con:"baosong", eff:"b+=2,m+=2", w: 5, txt:"你主动帮助同学解答难题，深藏功与名。", sp: 4},
+{con:"baosong", eff:"j++,m++", w: 5, txt:"你在操场散步，思考人生的意义。", sp: 4},
+
+{con:"!baosong&&medal==3&&rand(c)>2", eff:"s+=20,m+=10", lv: 98, w: 1, txt:"凭借CMO银牌的强基计划认定，你在高考录取中获得了巨大优势！", sp: 2},
+{con:"!baosong&&medal==2&&rand(c)>5", eff:"s+=10,m+=5", lv: 98, w: 1, txt:"凭借CMO铜牌的经历，你在强基计划面试中表现出色，获得了加分。", sp: 2},
+{con:"!baosong&&medal==1&&rand(c)>8", eff:"s+=5,m+=2", lv: 98, w: 1, txt:"凭借省一等奖的经历，你在综合评价招生中获得了一些优势。", sp: 2},
+
+// --- Exams & Semester Events ---
+{con:"", eff:"", lv: 1, w: 1, txt:"你考进了育才高中部。"},
+
+// 高一上学期运动会（期中前两周，第6-7周）
+{con:"j>=15", eff:"j+=2,m+=5,b+=2", lv: 6, w: 3, txt:"运动会上你夺得百米冠军，全班为你欢呼！", sp: 1},
+{con:"j>=10", eff:"j++,m+=3,b++", lv: 6, w: 4, txt:"运动会上你获得了前三名，为班级争光。", sp: 1},
+{con:"j>=5", eff:"j++,m+=2", lv: 6, w: 5, txt:"运动会跳远项目中你取得了不错的成绩。"},
+{con:"j<5", eff:"j--,m--", lv: 6, w: 2, txt:"运动会上你体力不支，连预赛都没通过。", sp: 5},
+
+{con:"", eff:"m+=2,b--", lv: 8, w: 1, txt:"期中考试成绩出炉，你名列前茅！", sp: 1},
+{con:"", eff:"m-=2,j--,b--", lv: 8, w: 1, txt:"期中考试成绩惨不忍睹，被老师叫去谈话。", sp: 5},
+{con:"", eff:"m+=3,b--", lv: 16, w: 1, txt:"期末考试发挥出色，过个好年！", sp: 1},
+{con:"", eff:"m-=3,b--", lv: 16, w: 1, txt:"期末考试考砸了，寒假要在补习班度过了。", sp: 5},
+
+{con:"", eff:"", lv: 17, w: 1, txt:"高一下学期开始了，你选择了理科班。"},
+{con:"", eff:"m+=2,b--", lv: 24, w: 1, txt:"期中考试发挥稳定，保持了优势。", sp: 1},
+{con:"", eff:"m-=2,j--,b--", lv: 24, w: 1, txt:"期中考试退步明显，你感到很焦虑。", sp: 5},
+{con:"", eff:"m+=3,s+=2,b--", lv: 32, w: 1, txt:"期末考试成绩优异。", sp: 1},
+{con:"", eff:"m-=3,s-=2,b--", lv: 32, w: 1, txt:"期末考试成绩不理想。", sp: 5},
+
+{con:"", eff:"", lv: 33, w: 1, txt:"高二上学期开始了。"},
+
+// 高二上学期运动会（期中前两周，第38-39周）
+{con:"j>=15", eff:"j+=2,m+=6,b+=2", lv: 38, w: 3, txt:"运动会接力赛你作为最后一棒逆转夺冠，成为学校焦点！", sp: 1},
+{con:"j>=10", eff:"j++,m+=4,b++", lv: 38, w: 4, txt:"运动会你在多个项目中都取得了好成绩。", sp: 1},
+{con:"j>=5", eff:"j++,m+=2", lv: 38, w: 5, txt:"运动会上你参加了团体项目，表现不错。"},
+{con:"j<5", eff:"j-=2,m--", lv: 38, w: 2, txt:"运动会上你体力不济，中途退赛。", sp: 5},
+
+{con:"", eff:"m+=2,b--", lv: 40, w: 1, txt:"期中考试你依然稳坐钓鱼台。", sp: 1},
+{con:"", eff:"m-=2,b--", lv: 40, w: 1, txt:"期中考试难度陡增，你有点不适应。", sp: 5},
+{con:"", eff:"m+=3,s+=3,b--", lv: 48, w: 1, txt:"期末考试大捷，你的排名稳步上升。", sp: 1},
+{con:"", eff:"m-=3,s-=3,b--", lv: 48, w: 1, txt:"期末考试失利，排名下滑严重。", sp: 5},
+
+{con:"", eff:"", lv: 49, w: 1, txt:"高二下学期开始了。"},
+{con:"", eff:"m+=2,b--", lv: 56, w: 1, txt:"期中考试成绩优异，老师对你寄予厚望。", sp: 1},
+{con:"", eff:"m-=2,b--", lv: 56, w: 1, txt:"期中考试成绩下滑，你开始怀疑自己。", sp: 5},
+{con:"", eff:"m+=3,s+=3,b--", lv: 64, w: 1, txt:"期末考试完美收官，准备迎接高三！", sp: 1},
+{con:"", eff:"m-=3,s-=3,b--", lv: 64, w: 1, txt:"期末考试状态不佳，高三前景堪忧。", sp: 5},
+
+{con:"", eff:"", lv: 65, w: 1, txt:"高三上学期开始了，一轮复习正式启动。"},
+
+// 高三上学期运动会（期中前两周，第70-71周）
+{con:"j>=20", eff:"j+=3,m+=5,b+=2", lv: 70, w: 3, txt:"最后一届运动会，你打破了校纪录，留下传奇！", sp: 1},
+{con:"j>=15", eff:"j+=2,m+=3,b++", lv: 70, w: 4, txt:"运动会上你用实力证明了学霸也能是运动健将。", sp: 1},
+{con:"j>=10", eff:"j++,m+=2", lv: 70, w: 5, txt:"运动会让你在紧张的高三生活中得到了放松。"},
+{con:"j<5", eff:"j-=2", lv: 70, w: 2, txt:"运动会你因体力不支晕倒在赛场上。", sp: 5},
+
+{con:"", eff:"m+=3,b--", lv: 72, w: 1, txt:"期中考试你顶住了压力，表现出色。", sp: 1},
+{con:"", eff:"m-=3,b--", lv: 72, w: 1, txt:"期中考试失利，你的心态有点崩了。", sp: 5},
+{con:"", eff:"m+=4,s+=3,b--", lv: 80, w: 1, txt:"期末考试你超常发挥，迎来了高三前的最后一次胜利。", sp: 1},
+{con:"", eff:"m-=4,s-=3,b--", lv: 80, w: 1, txt:"期末考试失常，你感到前所未有的压力。", sp: 5},
+
+{con:"", eff:"", lv: 81, w: 1, txt:"高三下学期开始了，百日誓师大会举行。"},
+
+{con:"", eff:"m+=2,s+=4", lv: 88, w: 1, txt:"第一次校内模拟，你发挥稳定，拿下开门红。", sp: 1},
+{con:"", eff:"m-=2,s-=2,b--", lv: 88, w: 1, txt:"第一次校内模拟，题目有些偏，你没能发挥好。"},
+{con:"", eff:"m+=2,s+=4", lv: 89, w: 1, txt:"第二次校内模拟，你势如破竹，排名稳步上升。", sp: 1},
+{con:"", eff:"m-=2,s-=2,b--", lv: 89, w: 1, txt:"第二次校内模拟，你状态低迷，成绩不太理想。"},
+{con:"", eff:"m++,s+=2", lv: 90, w: 1, txt:"沈阳市一模，你沉着冷静，考出了自信。", sp: 1},
+{con:"", eff:"m--,s--,b--", lv: 90, w: 1, txt:"沈阳市一模，你有些紧张，发挥失常。"},
+{con:"", eff:"m+=5,s+=5", lv: 91, w: 1, txt:"五校联考，你在高手如云中杀出重围，名列前茅。", sp: 1},
+{con:"", eff:"m-=4,s-=3,b--", lv: 91, w: 1, txt:"五校联考，竞争激烈，你感到有些力不从心。"},
+{con:"", eff:"m++,s+=2", lv: 92, w: 1, txt:"沈阳市二模，你查漏补缺，成绩有了显著提高。", sp: 1},
+{con:"", eff:"m--,s--,b--", lv: 92, w: 1, txt:"沈阳市二模，你发现了不少知识盲区，倍感压力。"},
+{con:"", eff:"m+=2,s+=4", lv: 93, w: 1, txt:"第三次校内模拟，你保持了良好的竞技状态。", sp: 1},
+{con:"", eff:"m-=2,s-=2,b--", lv: 93, w: 1, txt:"第三次校内模拟，你因为粗心丢了不少分。"},
+{con:"", eff:"m+=2,s+=4", lv: 94, w: 1, txt:"第四次校内模拟，你越战越勇，心态稳如老狗。", sp: 1},
+{con:"", eff:"m-=2,s-=2,b--", lv: 94, w: 1, txt:"第四次校内模拟，你感到身心俱疲，成绩波动较大。"},
+{con:"", eff:"m+=5,s+=5", lv: 95, w: 1, txt:"又是五校联考，你再次证明了自己的实力。", sp: 1},
+{con:"", eff:"m-=4,s-=3,b--", lv: 95, w: 1, txt:"又是五校联考，题目太难，你被打击得不轻。"},
+{con:"", eff:"m+=2,s+=2", lv: 96, w: 1, txt:"沈阳市三模，你调整节奏，为高考做好了准备。", sp: 1},
+{con:"", eff:"m-=2,s--,b--", lv: 96, w: 1, txt:"沈阳市三模，你有些焦虑，担心高考也就这点分了。"},
+
+{con:"", eff:"m+=5,s+=3", lv: 97, w: 1, txt:"安慰考，题目简单，你找回了久违的自信！", sp: 1},
+{con:"", eff:"m+=3,s++", lv: 97, w: 1, txt:"安慰考，虽然有些小失误，但老师鼓励你不要在意。", sp: 1},
+
+{con:"", eff:"m+=3", lv: 98, w: 1, txt:"离校了，你和同学们依依惜别，互道珍重。", sp: 2},
+{con:"", eff:"", lv: 99, w: 1, txt:"你带着准考证和梦想走进了高考考场。", sp: 2},
+
+// --- Endings ---
+{con:"s>=50", lv: 100, end: true, txt:"你毕业了。作为省状元，清北招生办打爆了你的电话。", endtext:"卷神降世", sp: 2},
+{con:"s>=45&&s<50", lv: 100, end: true, txt:"你考了697分，耳边响起一阵强劲的口号。", endtext:"没有宗冠西就没有697！", sp: 2},
+{con:"s>=30&&s<45", lv: 100, end: true, txt:"你毕业了。顺利考入了985名校。", endtext:"卷王之王", sp: 2},
+{con:"s>=20&&s<30", lv: 100, end: true, txt:"你毕业了。考上了一本大学，普普通通。", endtext:"平凡之路", sp: 2},
+{con:"s>=10&&s<20", lv: 100, end: true, txt:"你毕业了。考了个二本，勉强有书读。", endtext:"继续努力", sp: 2},
+{con:"s>=0&&s<10", lv: 100, end: true, txt:"你毕业了。分数只能上大专，你决定去学技术。", endtext:"蓝翔新星", sp: 2},
+{con:"s<0", lv: 100, end: true, txt:"你毕业了。你连大专都上不了，只能去送外卖。", endtext:"早干啥了", sp: 2},
+
+// --- Random Events ---
+{con:"rand(100)<5", eff:"j-=5,m-=5", w: 1, txt:"流感肆虐，你不幸中招，在家躺了一周。", sp: 9},
+{con:"rand(100)<5", eff:"c+=5", w: 1, txt:"你买彩票中了五十块钱！", sp: 2},
+{con:"m<0", eff:"s--", w: 5, txt:"你心情抑郁，整天无精打采。"},
+{con:"j<5", eff:"m--", w: 5, txt:"身体不舒服，做什么都提不起劲。"},
+
+// --- Recovery Events ---
+{con:"j<5", eff:"j+=2,m++", w: 5, txt:"你去了医务室，校医给你开了点药，感觉好多了。"},
+{con:"j<3", eff:"j++,m+=2", w: 6, txt:"你感觉身体快撑不住了，请假回家休息了两天。"},
+{con:"j<1", eff:"j+=3,m++,s-=2", w: 8, txt:"你病倒了，在家躺了一周，错过了很多课程。"},
+{con:"m<5", eff:"m--,j--", w: 2, txt:"你去找李国民聊了聊自己的心理问题，心情更坏了。"},
+{con:"j<10&&m>5", eff:"j+=2,m++", w: 3, txt:"你早睡早起，调整作息，精神状态变好了。"},
+
+// --- Death Events ---
+{con:"rand(100)<(-j)*10-c*3&&c<10", end: true, w: 20, txt:"你走着走着晕倒了，再也没有醒来。", endtext:"只要卷不死，就往死里卷", sp: 9},
+{con:"rand(100)<(-m)*10-c*3&&c<10", end: true, w: 20, txt:"压力太大，你精神崩溃了，休学回家。", endtext:"你就卷吧", sp: 9},
+{con:"rand(1000)==0&&c<10", end: true, w: 1, txt:"你在上学路上被泥头车创死了。", endtext:"关于我并没有做转生异世界这条线这件事", sp: 9},
+]
+
+function next() {
+  if(uibtnlist[endbtn.id].show == true) return
+  const rawdata = []
+
+  DATA.forEach(function(m) {
+    if(m.w != null)
+      for(let i = 0; i < m.w; i++) rawdata.push(m)
+    else
+      rawdata.push(m)
+  })
+
+  const specdata = rawdata.filter(function(m) {return m.lv == lv})
+
+  let data = specdata.length ?
+    specdata.filter(function(m) {return m.con ? eval(m.con) : true}) : []
+  
+  if (data.length === 0) {
+    data = rawdata.filter(function(m) {
+      if(m.lv != null) return
+      return m.con ? eval(m.con) : true
+    })
+  }
+
+  const id = rand(data.length), matter = data[id]
+
+  for(let i = 10; i > 0; i--) 
+    infos[i] = JSON.parse(JSON.stringify(infos[i - 1]))
+  infos[0].text = "第" + lv++ + "周 " + matter.txt
+  infos[0].color = ["white", "#77ff77", "gold", "pink", "#66ccff", "#ff5555"][matter.sp]
+
+  eval(matter.eff)
+  if(baosong) s = 999
+  if(matter.end) {
+    uibtnlist[nextbtn.id].show = false
+    uibtnlist[endbtn.id].show = true
+    endtext = matter.endtext
+  }
+  uirender()
+}
+
+scene.end = [
+  uidefinetext("Game Over", .5, .6, 40),
+  uidefinevari("endtext", .5, .5, 32),
+
+  uidefinebtn("MENU", .5, .2, function() {setscene("start")})
+]
+
+setscene("start")
+
+if(!window._loopflag) window._loopflag = true, loop()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</script>
+<!-- backup time: 1683119629210 -->
